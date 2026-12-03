@@ -1,5 +1,5 @@
 /* Cuponera de fidelidad (prueba) */
-.fid-settings{grid-column:1/-1}
+
 .fid-badge{display:inline-block;margin-left:6px;padding:2px 7px;border-radius:999px;background:var(--lime);color:#101010;font-size:10px;font-weight:900;letter-spacing:.06em;vertical-align:middle}
 .fid-error{margin:0 0 12px;padding:10px 12px;border-radius:10px;background:rgba(255,107,107,.12);color:var(--red);font-size:13px}
 .fid-switch{display:flex;align-items:center;gap:10px;margin-bottom:12px;font-weight:700;cursor:pointer}
@@ -25,3 +25,19 @@
 .fid-dots i{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);display:block}
 .fid-dots i.on{background:var(--lime);border-color:var(--lime)}
 .fid-row-actions{display:flex;gap:6px}
+.fid-card{margin-bottom:15px}
+.fid-card h3{margin:0 0 4px}
+.fid-card>.muted{margin:0 0 14px}
+.fid-badge{margin-left:4px}
+.fid-dots{align-items:center}
+.fid-dots span{margin-left:6px;font-size:12px;font-weight:800;color:var(--muted)}
+.fid-clientes-head h3{margin:0}
+.modal-form textarea{width:100%;margin-top:5px;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:10px;color:var(--text);font:inherit;resize:vertical}
+.fid-registro{margin-top:0}
+.fid-pad{padding:12px 14px;margin:0}
+.fid-log{padding:11px 14px;border-top:1px solid var(--line);font-size:13px}
+.fid-log:first-of-type{border-top:0}
+.fid-log-top{display:flex;justify-content:space-between;gap:10px}
+.fid-log-top span,.fid-log-who{color:var(--muted)}
+.fid-log-who{margin-top:2px}
+.fid-log-why{margin-top:4px;font-style:italic}
