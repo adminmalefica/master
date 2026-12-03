@@ -33,6 +33,19 @@
     if(completo)return `¡Felicitaciones${nombre}! Completaste tu cuponera de Maléfica Burger. Tu premio: 2 Clásicas Smash GRATIS. Pedilo en tu próxima compra.\n${linkCupon(META)}`;
     return `¡Hola${nombre}! Sumaste un sello en tu cuponera de Maléfica Burger. Llevás ${n} de ${META}.\n${linkCupon(n)}`;
   }
+  // Copia la imagen del cupón al portapapeles (como PNG) para pegarla con Ctrl+V en WhatsApp.
+  function copiarImagen(n){
+    try{
+      if(!navigator.clipboard||!window.ClipboardItem)return Promise.resolve(false);
+      const png=fetch(new URL(`c/cupon-${n}.jpg`,location.href).href,{cache:'force-cache'})
+        .then(r=>r.blob()).then(createImageBitmap).then(bmp=>new Promise((ok,fail)=>{
+          const cv=document.createElement('canvas');cv.width=bmp.width;cv.height=bmp.height;
+          cv.getContext('2d').drawImage(bmp,0,0);cv.toBlob(b=>b?ok(b):fail(new Error('png')),'image/png');
+        }));
+      return navigator.clipboard.write([new ClipboardItem({'image/png':png})]).then(()=>true,e=>{console.warn('Portapapeles:',e);return false});
+    }catch(e){console.warn(e);return Promise.resolve(false)}
+  }
+  function avisoCopia(ok){if(ok)setTimeout(()=>showToast('Imagen copiada: en WhatsApp apretá Ctrl+V'),1300)}
   function abrirWhatsApp(tel,texto){
     const url=`https://wa.me/${tel}?text=${encodeURIComponent(texto)}`;
     const w=window.open(url,'_blank');
@@ -172,7 +185,9 @@
       const previo=clientes[tel]||{},nombre=nombreInput.value.trim()||previo.nombre||'';
       const nuevo=Number(previo.sellos||0)+1,completo=nuevo>=META;
       // Se abre WhatsApp en el mismo toque (si no, el navegador lo bloquea).
+      const copia=copiarImagen(completo?META:nuevo);
       const bloqueado=abrirWhatsApp(tel,mensaje({nombre},completo?META:nuevo,completo));
+      copia.then(avisoCopia);
       cambiarCliente(tel,c=>({...sumarSello(c),tel,nombre,actualizado:Date.now()}))
         .then(()=>db().child('pedidos/'+order.id).set({tel,no:order.no,total:order.total,fecha:new Date().toISOString()}))
         .then(()=>showToast(completo?'¡Cuponera completa! Se reinició':'Sello sumado ('+nuevo+'/'+META+')'))
@@ -214,7 +229,8 @@
     const c=clientes[tel];if(!c)return;
     const n=Number(c.sellos||0);
     const texto=n?mensaje(c,n,false):`¡Hola${c.nombre?' '+c.nombre:''}! Esta es tu cuponera de Maléfica Burger. Llevás 0 de ${META}${c.premios?` y tenés ${c.premios} premio sin usar`:''}.\n${linkCupon(0)}`;
-    const bloqueado=abrirWhatsApp(tel,texto);if(bloqueado)mostrarLinkManual(bloqueado);
+    const copia=copiarImagen(n);
+    const bloqueado=abrirWhatsApp(tel,texto);copia.then(avisoCopia);if(bloqueado)mostrarLinkManual(bloqueado);
   }
 
   // ---- Pestaña Cuponera ----
