@@ -1,4 +1,4 @@
-/* Cuponera de fidelidad (versión de prueba).
+/* Cuponera de fidelidad.
    Guarda todo en master/fidelidad, aparte de master/state, así la versión
    actual del Máster no lo lee ni lo pisa. */
 (function(){
@@ -11,6 +11,7 @@
   let canjeEnCaja=null; // {tel,nombre} mientras el ticket tiene un cupón cargado
   const abiertos={fidConfig:false,fidCanjeados:false,fidRegistro:false};
 
+  const BASE=new URL('./',document.currentScript.src).href; // carpeta /cupones/
   const db=()=>masterDb.ref(REF);
   const esc=s=>escapeHTML(s);
   const sinTildes=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();
@@ -27,7 +28,7 @@
   function mostrarTel(tel){return tel&&tel.startsWith('598')?'0'+tel.slice(3):(tel||'')}
 
   // ---- Enlaces e imagen ----
-  function linkCupon(n){return new URL(`c/${n}.html?v=2`,location.href).href}
+  function linkCupon(n){return new URL(`c/${n}.html?v=2`,BASE).href}
   function mensaje(cliente,n,completo){
     const nombre=cliente.nombre?` ${cliente.nombre}`:'';
     if(completo)return `¡Felicitaciones${nombre}! Completaste tu cuponera de Maléfica Burger. Tu premio: 2 Clásicas Smash GRATIS. Pedilo en tu próxima compra.\n${linkCupon(META)}`;
@@ -37,7 +38,7 @@
   function copiarImagen(n){
     try{
       if(!navigator.clipboard||!window.ClipboardItem)return Promise.resolve(false);
-      const png=fetch(new URL(`c/cupon-${n}.jpg`,location.href).href,{cache:'force-cache'})
+      const png=fetch(new URL(`c/cupon-${n}.jpg`,BASE).href,{cache:'force-cache'})
         .then(r=>r.blob()).then(createImageBitmap).then(bmp=>new Promise((ok,fail)=>{
           const cv=document.createElement('canvas');cv.width=bmp.width;cv.height=bmp.height;
           cv.getContext('2d').drawImage(bmp,0,0);cv.toBlob(b=>b?ok(b):fail(new Error('png')),'image/png');

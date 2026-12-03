@@ -8,6 +8,7 @@
   <meta name="description" content="Caja, pedidos, stock y gestión de Maléfica Burger.">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230d0b10'/%3E%3Cpath d='M14 39h36v5H14zm3-5c1-11 8-17 15-17s14 6 15 17H17zm8-19-5-9c6 2 10 5 12 10-2-1-5-1-7-1zm14 0 5-9c-6 2-10 5-12 10 2-1 5-1 7-1z' fill='%23c9ff55'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css?v=20260926-0125">
+  <link rel="stylesheet" href="./cupones/fidelidad.css?v=6">
 </head>
 <body class="auth-pending">
   <div id="authLoading" class="auth-loading" role="status" aria-live="polite"><div class="auth-loading-mark">M</div><span>Iniciando Máster Maléfica</span><i></i></div>
@@ -31,6 +32,7 @@
         <button class="nav-btn active" data-view="pos"><span>⌁</span>Caja</button>
         <button class="nav-btn" data-view="orders"><span>▤</span>Pedidos <b id="pendingBadge" class="count-badge">0</b></button>
         <button class="nav-btn" data-view="sales"><span>↗</span>Ventas</button>
+        <button class="nav-btn" data-view="cupones"><span>✓</span>Cuponera</button>
         <button class="nav-btn" data-view="stock"><span>◇</span>Stock</button>
         <button class="nav-btn" data-view="expenses"><span>−</span>Gastos</button>
         <button class="nav-btn" data-view="settings"><span>⚙</span>Ajustes</button>
@@ -77,6 +79,11 @@
         <div id="pendingOrders" class="order-board"></div>
       </section>
 
+      <section id="view-cupones" class="view page-view">
+        <div class="page-head"><div><p class="eyebrow">FIDELIDAD</p><h1>Cuponera</h1></div></div>
+        <div id="fidView"></div>
+      </section>
+
       <section id="view-stock" class="view page-view">
         <div class="page-head"><div><p class="eyebrow">INVENTARIO</p><h1>Stock de bebidas</h1></div></div>
         <div class="toolbar"><label class="search wide"><span>⌕</span><input id="stockSearch" type="search" placeholder="Buscar en stock"></label><div id="stockStatusFilters" class="segmented"><button class="active" data-status="all">Todos</button><button data-status="low">Por reponer</button></div></div>
@@ -118,7 +125,8 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-database-compat.js"></script>
   <script src="./images.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qz-tray@2.2.5/qz-tray.js"></script>
-<script src="./app.js?v=20261001-1330"></script>
+<script src="./app.js?v=20261203-cuponera"></script>
+<script src="./cupones/fidelidad.js?v=6"></script>
 </body>
 </html>
    
