@@ -41,3 +41,18 @@
 .fid-log-top span,.fid-log-who{color:var(--muted)}
 .fid-log-who{margin-top:2px}
 .fid-log-why{margin-top:4px;font-style:italic}
+.fid-details summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.fid-summary-note{font-weight:600;color:var(--lime);font-size:12px}
+.fid-details .fid-switch{margin-top:4px}
+.fid-help{margin:0 0 12px}
+.fid-details .fid-momento{margin-bottom:0}
+.fid-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:15px}
+.fid-stat{padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.fid-stat span{display:block;font-size:12px;color:var(--muted);font-weight:700}
+.fid-stat b{font-size:26px}
+.fid-stat.hot b{color:var(--lime)}
+.fid-pill{font-size:12px;font-weight:800;color:var(--lime);border:1px solid var(--lime);border-radius:999px;padding:3px 9px}
+.fid-anulado{opacity:.6}
+.cart-item-cupon .cart-name{color:var(--lime)}
+.cupon-tag{justify-content:center;font-size:18px}
+@media(max-width:600px){.fid-stat{padding:10px}.fid-stat b{font-size:20px}.fid-stat span{font-size:11px}}

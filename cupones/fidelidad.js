@@ -4,11 +4,16 @@
 (function(){
   const META=5, MINIMO=500;
   const REF='master/fidelidad';
+  const PREMIO_PRODUCTO='clasica smash', PREMIO_CANTIDAD=2;
+  const CUPON_NOMBRE='Cupón fidelidad: 2 Clásicas Smash';
   const DEFAULT_CONFIG={activo:true,momento:'registrar'};
-  let config={...DEFAULT_CONFIG}, clientes={}, pedidos={}, registro={}, conectado=false, errorNube='', filtro='';
+  let config={...DEFAULT_CONFIG}, clientes={}, pedidos={}, registro={}, canjes={}, conectado=false, errorNube='', filtro='';
+  let canjeEnCaja=null; // {tel,nombre} mientras el ticket tiene un cupón cargado
+  const abiertos={fidConfig:false,fidCanjeados:false,fidRegistro:false};
 
   const db=()=>masterDb.ref(REF);
   const esc=s=>escapeHTML(s);
+  const sinTildes=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();
 
   // ---- Teléfonos (Uruguay) ----
   function normalizarTel(valor){
@@ -39,7 +44,7 @@
     db().on('value',snap=>{
       const v=snap.val()||{};
       config={...DEFAULT_CONFIG,...(v.config||{})};
-      clientes=v.clientes||{};pedidos=v.pedidos||{};registro=v.registro||{};
+      clientes=v.clientes||{};pedidos=v.pedidos||{};registro=v.registro||{};canjes=v.canjes||{};
       conectado=true;errorNube='';renderAjustes();
     },e=>{errorNube='No hay permiso para leer la cuponera en Firebase. Hay que habilitar master/fidelidad en las reglas.';console.error('Fidelidad:',e);renderAjustes()});
   }
@@ -53,24 +58,91 @@
     return db().child('clientes/'+tel).transaction(actual=>fn(actual||{tel,nombre:'',sellos:0,premios:0,totalSellos:0}))
       .then(r=>{if(!r.committed)throw new Error('no committed');return r.snapshot.val()});
   }
+  function registrar(entrada){
+    return db().child('registro').push({...entrada,fecha:new Date().toISOString(),ts:Date.now()});
+  }
+  // Cambia un cliente y deja constancia en el registro (antes → después).
+  function aplicarCambio(tel,accion,motivo,fn,{silencioso=false}={}){
+    let antes=null;
+    return cambiarCliente(tel,c=>{antes={sellos:Number(c.sellos||0),premios:Number(c.premios||0)};return {...fn(c),actualizado:Date.now()}})
+      .then(despues=>registrar({tel,nombre:despues.nombre||'',accion,motivo,antes,despues:{sellos:Number(despues.sellos||0),premios:Number(despues.premios||0)}}))
+      .then(()=>{if(!silencioso)showToast('Cambio guardado')})
+      .catch(e=>{console.error(e);showToast('No se pudo guardar el cambio')});
+  }
+  const sumarSello=c=>{const s=Number(c.sellos||0)+1,lleno=s>=META;return {...c,sellos:lleno?0:s,premios:Number(c.premios||0)+(lleno?1:0),totalSellos:Number(c.totalSellos||0)+1}};
+  const quitarSello=c=>{
+    const s=Number(c.sellos||0);
+    // Si estaba en 0 porque recién completó la cuponera, se deshace el premio.
+    if(!s&&Number(c.premios||0)>0)return {...c,sellos:META-1,premios:Number(c.premios)-1,totalSellos:Math.max(0,Number(c.totalSellos||0)-1)};
+    return {...c,sellos:Math.max(0,s-1),totalSellos:Math.max(0,Number(c.totalSellos||0)-1)};
+  };
+  const usarPremio=c=>({...c,premios:Math.max(0,Number(c.premios||0)-1),canjes:Number(c.canjes||0)+1});
+  const devolverPremio=c=>({...c,premios:Number(c.premios||0)+1,canjes:Math.max(0,Number(c.canjes||0)-1)});
+
+  // ---- Canje: arma el ticket en Caja ----
+  function productoPremio(){return products.findIndex(p=>sinTildes(p.name)===PREMIO_PRODUCTO)}
+  function canjearEnCaja(tel){
+    const c=clientes[tel];if(!c)return;
+    if(!Number(c.premios||0)){showToast('Este cliente no tiene premios para canjear');return}
+    if(cart.some(x=>x.cupon)){showToast('El ticket ya tiene un cupón cargado');showView('pos');return}
+    const idx=productoPremio();
+    if(idx<0){showToast('No encontré "Clásica Smash" en los productos');return}
+    const p=products[idx],precio=Number(p.price||0);
+    if(precio<=0){showToast('"Clásica Smash" no tiene precio fijo');return}
+    for(let i=0;i<PREMIO_CANTIDAD;i++)addCartLine(idx,precio,[]);
+    cart.push({productIndex:-1,name:CUPON_NOMBRE,price:-precio*PREMIO_CANTIDAD,basePrice:-precio*PREMIO_CANTIDAD,extras:[],extraTargetCount:1,extrasKey:'cupon',qty:1,cupon:true});
+    if(!$('#customer').value.trim()&&c.nombre)$('#customer').value=c.nombre;
+    canjeEnCaja={tel,nombre:c.nombre||''};
+    renderCart();showView('pos');
+    showToast(`Premio de ${c.nombre||mostrarTel(tel)} cargado. Podés sumar más productos.`);
+  }
+  function telDePedido(order){
+    const canje=Object.values(canjes).find(x=>x.orderId===order.id&&!x.anulado);
+    return canje?canje.tel:'';
+  }
 
   // ---- Después de registrar / entregar ----
   function afterOrder(order,momento){
+    let telSugerido=telDePedido(order);
+    if(momento==='registrar'&&canjeEnCaja){
+      const tieneCupon=(order.items||[]).some(i=>i.name===CUPON_NOMBRE);
+      const {tel,nombre}=canjeEnCaja;canjeEnCaja=null;
+      if(tieneCupon){
+        telSugerido=tel;
+        const descuento=(order.items||[]).filter(i=>i.name===CUPON_NOMBRE).reduce((s,i)=>s+Math.abs(i.price*i.qty),0);
+        db().child('canjes').push({tel,nombre:nombre||order.customer||'',orderId:order.id,no:order.no,descuento,fecha:new Date().toISOString(),ts:Date.now()});
+        aplicarCambio(tel,'Premio canjeado',`Canjeado en el pedido #${order.no}`,usarPremio,{silencioso:true});
+      }
+    }
     if(!config.activo||config.momento!==momento)return;
     if(Number(order.total||0)<MINIMO)return;
     if(pedidos[order.id])return;
-    setTimeout(()=>abrirModalSello(order),momento==='registrar'?350:150);
+    setTimeout(()=>abrirModalSello(order,telSugerido),momento==='registrar'?350:150);
+  }
+  // Si se cancela un pedido: se devuelve el premio canjeado y se quita el sello que sumó.
+  function onCancel(order){
+    const canjeKey=Object.keys(canjes).find(k=>canjes[k].orderId===order.id&&!canjes[k].anulado);
+    if(canjeKey){
+      const cj=canjes[canjeKey];
+      db().child('canjes/'+canjeKey+'/anulado').set(true);
+      aplicarCambio(cj.tel,'Canje devuelto',`Se canceló el pedido #${order.no}`,devolverPremio,{silencioso:true});
+    }
+    const sello=pedidos[order.id];
+    if(sello&&!sello.anulado){
+      db().child('pedidos/'+order.id+'/anulado').set(true);
+      aplicarCambio(sello.tel,'−1 sello',`Se canceló el pedido #${order.no}`,quitarSello,{silencioso:true});
+    }
   }
 
   function datalistClientes(){
     return Object.values(clientes).map(c=>`<option value="${esc(mostrarTel(c.tel))}">${esc(c.nombre||'')} · ${c.sellos||0}/${META}</option>`).join('');
   }
 
-  function abrirModalSello(order){
+  function abrirModalSello(order,telSugerido=''){
     openModal(`<h2>Cuponera · Pedido #${order.no}</h2>
       <p class="muted fid-sub">Total ${money(order.total)} · suma 1 sello</p>
       <form id="fidForm" class="modal-form" autocomplete="off">
-        <label>Teléfono del cliente<input id="fidTel" type="tel" inputmode="tel" list="fidClientesList" placeholder="09X XXX XXX" required></label>
+        <label>Teléfono del cliente<input id="fidTel" type="tel" inputmode="tel" list="fidClientesList" placeholder="09X XXX XXX" value="${esc(mostrarTel(telSugerido))}" required></label>
         <datalist id="fidClientesList">${datalistClientes()}</datalist>
         <label>Nombre<input id="fidNombre" value="${esc(order.customer||'')}" placeholder="Opcional"></label>
         <div id="fidEstado" class="fid-estado"></div>
@@ -89,10 +161,9 @@
       const actuales=c?Number(c.sellos||0):0,nuevo=actuales+1;
       box.innerHTML=(c?`<b>${esc(c.nombre||'Cliente')}</b> tiene ${actuales}/${META}`:'Cliente nuevo')
         +` → queda en <b>${nuevo>=META?`${META}/${META} 🎉 ¡premio!`:`${nuevo}/${META}`}</b>`
-        +(c&&c.premios>0?`<div class="fid-premio">Tiene ${c.premios} premio${c.premios>1?'s':''} sin usar <button type="button" id="fidCanjear" class="fid-btn small">Canjear ahora</button></div>`:'');
-      const canj=$('#fidCanjear');if(canj)canj.onclick=()=>{canj.disabled=true;canjear(tel,order).then(actualizar)};
+        +(c&&c.premios>0?`<div class="fid-premio">Tiene ${c.premios} premio${c.premios>1?'s':''} sin usar (se canjea desde la pestaña Cuponera)</div>`:'');
     };
-    telInput.addEventListener('input',actualizar);
+    telInput.addEventListener('input',actualizar);actualizar();
     $('#fidSaltar').onclick=closeModal;
     $('#fidForm').onsubmit=e=>{
       e.preventDefault();
@@ -102,10 +173,8 @@
       const nuevo=Number(previo.sellos||0)+1,completo=nuevo>=META;
       // Se abre WhatsApp en el mismo toque (si no, el navegador lo bloquea).
       const bloqueado=abrirWhatsApp(tel,mensaje({nombre},completo?META:nuevo,completo));
-      cambiarCliente(tel,c=>{
-        const s=Number(c.sellos||0)+1,lleno=s>=META;
-        return {...c,tel,nombre,sellos:lleno?0:s,premios:Number(c.premios||0)+(lleno?1:0),totalSellos:Number(c.totalSellos||0)+1,actualizado:Date.now()};
-      }).then(()=>db().child('pedidos/'+order.id).set({tel,no:order.no,total:order.total,fecha:new Date().toISOString()}))
+      cambiarCliente(tel,c=>({...sumarSello(c),tel,nombre,actualizado:Date.now()}))
+        .then(()=>db().child('pedidos/'+order.id).set({tel,no:order.no,total:order.total,fecha:new Date().toISOString()}))
         .then(()=>showToast(completo?'¡Cuponera completa! Se reinició':'Sello sumado ('+nuevo+'/'+META+')'))
         .catch(err=>{console.error(err);showToast('No se pudo guardar el sello')});
       if(bloqueado)mostrarLinkManual(bloqueado);else closeModal();
@@ -119,29 +188,14 @@
     $('#fidManual').onclick=()=>setTimeout(closeModal,300);
   }
 
-  // ---- Cambios manuales (con motivo obligatorio y registro) ----
-  function registrar(entrada){
-    return db().child('registro').push({...entrada,fecha:new Date().toISOString(),ts:Date.now()});
-  }
-  function aplicarCambio(tel,accion,motivo,fn){
-    let antes=null;
-    return cambiarCliente(tel,c=>{antes={sellos:Number(c.sellos||0),premios:Number(c.premios||0)};return {...fn(c),actualizado:Date.now()}})
-      .then(despues=>registrar({tel,nombre:despues.nombre||'',accion,motivo,antes,despues:{sellos:Number(despues.sellos||0),premios:Number(despues.premios||0)}}))
-      .then(()=>showToast('Cambio guardado'))
-      .catch(e=>{console.error(e);showToast('No se pudo guardar el cambio')});
-  }
-  const sumarSello=c=>{const s=Number(c.sellos||0)+1,lleno=s>=META;return {...c,sellos:lleno?0:s,premios:Number(c.premios||0)+(lleno?1:0),totalSellos:Number(c.totalSellos||0)+1}};
-  const quitarSello=c=>({...c,sellos:Math.max(0,Number(c.sellos||0)-1),totalSellos:Math.max(0,Number(c.totalSellos||0)-1)});
-  const usarPremio=c=>({...c,premios:Math.max(0,Number(c.premios||0)-1),canjes:Number(c.canjes||0)+1});
+  // ---- Cambios manuales (con motivo obligatorio) ----
   const ACCIONES={
     mas:{titulo:'Sumar 1 sello',texto:'+1 sello',fn:sumarSello},
-    menos:{titulo:'Quitar 1 sello',texto:'−1 sello',fn:quitarSello},
-    canjear:{titulo:'Canjear premio (2 Clásicas Smash)',texto:'Premio canjeado',fn:usarPremio}
+    menos:{titulo:'Quitar 1 sello',texto:'−1 sello',fn:quitarSello}
   };
   function pedirMotivo(tel,tipo){
     const c=clientes[tel],a=ACCIONES[tipo];if(!c||!a)return;
-    if(tipo==='menos'&&!Number(c.sellos||0)){showToast('No tiene sellos para quitar');return}
-    if(tipo==='canjear'&&!Number(c.premios||0)){showToast('No tiene premios para canjear');return}
+    if(tipo==='menos'&&!Number(c.sellos||0)&&!Number(c.premios||0)){showToast('No tiene sellos para quitar');return}
     openModal(`<h2>${esc(a.titulo)}</h2>
       <p class="muted fid-sub">${esc(c.nombre||'Sin nombre')} · ${esc(mostrarTel(tel))} · ahora ${Number(c.sellos||0)}/${META}${c.premios?` · ${c.premios} premio${c.premios>1?'s':''}`:''}</p>
       <form id="fidMotivoForm" class="modal-form">
@@ -156,9 +210,6 @@
     };
     setTimeout(()=>$('#fidMotivo').focus(),60);
   }
-  function canjear(tel,orden){
-    return aplicarCambio(tel,'Premio canjeado',`Canjeado al cargar el pedido #${orden.no}`,usarPremio);
-  }
   function reenviar(tel){
     const c=clientes[tel];if(!c)return;
     const n=Number(c.sellos||0);
@@ -170,49 +221,79 @@
   function fechaCorta(iso){const d=new Date(iso);return d.toLocaleDateString('es-UY',{day:'2-digit',month:'2-digit',year:'2-digit'})+' '+d.toLocaleTimeString('es-UY',{hour:'2-digit',minute:'2-digit'})}
   function renderRegistro(){
     const lista=Object.values(registro).sort((a,b)=>(b.ts||0)-(a.ts||0));
-    if(!lista.length)return '<p class="muted fid-pad">Todavía no hay cambios manuales.</p>';
+    if(!lista.length)return '<p class="muted fid-pad">Todavía no hay cambios.</p>';
     return lista.slice(0,300).map(r=>`<div class="fid-log">
       <div class="fid-log-top"><b>${esc(r.accion)}</b><span>${esc(fechaCorta(r.fecha))}</span></div>
       <div class="fid-log-who">${esc(r.nombre||'Sin nombre')} · ${esc(mostrarTel(r.tel))} · ${r.antes?`${r.antes.sellos}/${META} → ${r.despues.sellos}/${META}`:''}${r.antes&&(r.antes.premios||r.despues.premios)?` · premios ${r.antes.premios} → ${r.despues.premios}`:''}</div>
       <div class="fid-log-why">“${esc(r.motivo)}”</div>
     </div>`).join('');
   }
+  function renderCanjeados(lista){
+    if(!lista.length)return '<p class="muted fid-pad">Todavía no se canjeó ningún premio.</p>';
+    return lista.slice(0,300).map(x=>`<div class="fid-log ${x.anulado?'fid-anulado':''}">
+      <div class="fid-log-top"><b>${esc(x.nombre||'Sin nombre')}</b><span>${esc(fechaCorta(x.fecha))}</span></div>
+      <div class="fid-log-who">${esc(mostrarTel(x.tel))} · Pedido #${esc(x.no)} · descuento ${money(x.descuento)}${x.anulado?' · <b>devuelto (pedido cancelado)</b>':''}</div>
+    </div>`).join('');
+  }
+  function filaCliente(c,{soloCanje=false}={}){
+    const premios=Number(c.premios||0);
+    return `<div class="fid-row" data-tel="${esc(c.tel)}">
+      <div class="fid-row-info"><b>${esc(c.nombre||'Sin nombre')}</b><small>${esc(mostrarTel(c.tel))}</small></div>
+      ${soloCanje?`<span class="fid-pill">${premios} premio${premios>1?'s':''}</span>`:`<div class="fid-dots" title="${c.sellos||0} de ${META}">${Array.from({length:META},(_,i)=>`<i class="${i<(c.sellos||0)?'on':''}"></i>`).join('')}<span>${c.sellos||0}/${META}</span></div>`}
+      ${premios>0?`<button class="fid-btn small premio" data-fid="canjear">🎁 Canjear en caja${!soloCanje&&premios>1?` (${premios})`:''}</button>`:''}
+      ${soloCanje?'':`<div class="fid-row-actions"><button class="fid-btn small" data-fid="menos" title="Quitar sello" aria-label="Quitar sello">−</button><button class="fid-btn small" data-fid="mas" title="Sumar sello" aria-label="Sumar sello">+</button><button class="fid-btn small" data-fid="enviar">Enviar cupón</button></div>`}
+    </div>`;
+  }
   function renderAjustes(){
     const root=document.getElementById('fidView');if(!root)return;
-    const lista=Object.values(clientes)
-      .filter(c=>!filtro||`${c.nombre||''} ${mostrarTel(c.tel)}`.toLowerCase().includes(filtro))
+    const todos=Object.values(clientes);
+    const lista=todos.filter(c=>!filtro||`${c.nombre||''} ${mostrarTel(c.tel)}`.toLowerCase().includes(filtro))
       .sort((a,b)=>(b.actualizado||0)-(a.actualizado||0));
-    const abierto=root.querySelector('#fidRegistro')?.open||false;
+    const conPremio=todos.filter(c=>Number(c.premios||0)>0).sort((a,b)=>(b.actualizado||0)-(a.actualizado||0));
+    const premiosPendientes=conPremio.reduce((s,c)=>s+Number(c.premios||0),0);
+    const listaCanjes=Object.values(canjes).sort((a,b)=>(b.ts||0)-(a.ts||0));
+    const canjeados=listaCanjes.filter(x=>!x.anulado).length;
+    const momentoTxt=config.momento==='entregar'?'después de Marcar como entregado':'después de Registrar pedido';
     root.innerHTML=`${errorNube?`<p class="fid-error">${esc(errorNube)}</p>`:''}
-      <div class="content-card fid-card">
-        <h3>Cuándo pedir el teléfono</h3>
-        <p class="muted">1 sello por pedido de ${money(MINIMO)} o más. Al llegar a ${META} se reinicia y el cliente queda con un premio para canjear.</p>
-        <label class="fid-switch"><input type="checkbox" id="fidActivo" ${config.activo?'checked':''}><span>Pedir teléfono para la cuponera</span></label>
-        <div class="fid-momento" role="radiogroup" aria-label="Cuándo pedir el teléfono">
-          <label><input type="radio" name="fidMomento" value="registrar" ${config.momento==='registrar'?'checked':''}><span>Después de <b>Registrar pedido</b></span></label>
-          <label><input type="radio" name="fidMomento" value="entregar" ${config.momento==='entregar'?'checked':''}><span>Después de <b>Marcar como entregado</b></span></label>
+      <details id="fidConfig" class="sales-more fid-details" ${abiertos.fidConfig?'open':''}>
+        <summary>Cuándo pedir el teléfono <span class="fid-summary-note">${config.activo?esc(momentoTxt):'desactivado'}</span></summary>
+        <div class="fid-pad">
+          <p class="muted fid-help">1 sello por pedido de ${money(MINIMO)} o más. Al llegar a ${META} se reinicia y el cliente queda con un premio para canjear.</p>
+          <label class="fid-switch"><input type="checkbox" id="fidActivo" ${config.activo?'checked':''}><span>Pedir teléfono para la cuponera</span></label>
+          <div class="fid-momento" role="radiogroup" aria-label="Cuándo pedir el teléfono">
+            <label><input type="radio" name="fidMomento" value="registrar" ${config.momento==='registrar'?'checked':''}><span>Después de <b>Registrar pedido</b></span></label>
+            <label><input type="radio" name="fidMomento" value="entregar" ${config.momento==='entregar'?'checked':''}><span>Después de <b>Marcar como entregado</b></span></label>
+          </div>
         </div>
+      </details>
+      <div class="fid-stats">
+        <div class="fid-stat"><span>Clientes</span><b>${todos.length}</b></div>
+        <div class="fid-stat ${premiosPendientes?'hot':''}"><span>Premios para canjear</span><b>${premiosPendientes}</b></div>
+        <div class="fid-stat"><span>Canjeados</span><b>${canjeados}</b></div>
       </div>
       <div class="content-card fid-card">
-        <div class="fid-clientes-head"><h3>Clientes (${Object.keys(clientes).length})</h3><input id="fidBuscar" type="search" placeholder="Buscar nombre o teléfono" value="${esc(filtro)}"></div>
-        ${lista.length?lista.slice(0,200).map(c=>`<div class="fid-row" data-tel="${esc(c.tel)}">
-          <div class="fid-row-info"><b>${esc(c.nombre||'Sin nombre')}</b><small>${esc(mostrarTel(c.tel))}</small></div>
-          <div class="fid-dots" title="${c.sellos||0} de ${META}">${Array.from({length:META},(_,i)=>`<i class="${i<(c.sellos||0)?'on':''}"></i>`).join('')}<span>${c.sellos||0}/${META}</span></div>
-          ${c.premios>0?`<button class="fid-btn small premio" data-fid="canjear">🎁 Canjear (${c.premios})</button>`:''}
-          <div class="fid-row-actions"><button class="fid-btn small" data-fid="menos" title="Quitar sello" aria-label="Quitar sello">−</button><button class="fid-btn small" data-fid="mas" title="Sumar sello" aria-label="Sumar sello">+</button><button class="fid-btn small" data-fid="enviar">Enviar cupón</button></div>
-        </div>`).join(''):`<p class="muted">${conectado?(filtro?'No hay clientes con esa búsqueda.':'Todavía no hay clientes con sellos.'):'Conectando…'}</p>`}
+        <h3>Clientes con premio para canjear (${conPremio.length})</h3>
+        ${conPremio.length?conPremio.map(c=>filaCliente(c,{soloCanje:true})).join(''):`<p class="muted">${conectado?'Nadie tiene premios pendientes por ahora.':'Conectando…'}</p>`}
       </div>
-      <details id="fidRegistro" class="sales-more fid-registro" ${abierto?'open':''}><summary>Registro de cambios (${Object.keys(registro).length})</summary>${renderRegistro()}</details>`;
+      <div class="content-card fid-card">
+        <div class="fid-clientes-head"><h3>Clientes (${todos.length})</h3><input id="fidBuscar" type="search" placeholder="Buscar nombre o teléfono" value="${esc(filtro)}"></div>
+        ${lista.length?lista.slice(0,200).map(c=>filaCliente(c)).join(''):`<p class="muted">${conectado?(filtro?'No hay clientes con esa búsqueda.':'Todavía no hay clientes con sellos.'):'Conectando…'}</p>`}
+      </div>
+      <details id="fidCanjeados" class="sales-more fid-details" ${abiertos.fidCanjeados?'open':''}><summary>Canjeados (${canjeados})</summary>${renderCanjeados(listaCanjes)}</details>
+      <details id="fidRegistro" class="sales-more fid-details" ${abiertos.fidRegistro?'open':''}><summary>Registro de cambios (${Object.keys(registro).length})</summary>${renderRegistro()}</details>`;
+    Object.keys(abiertos).forEach(id=>{const d=document.getElementById(id);if(d)d.addEventListener('toggle',()=>{abiertos[id]=d.open})});
     $('#fidActivo').onchange=e=>guardarConfig({activo:e.target.checked});
     root.querySelectorAll('[name="fidMomento"]').forEach(r=>r.onchange=()=>guardarConfig({momento:r.value}));
     const buscar=$('#fidBuscar');
     buscar.oninput=()=>{filtro=buscar.value.trim().toLowerCase();renderAjustes();const b=$('#fidBuscar');b.focus();b.setSelectionRange(b.value.length,b.value.length)};
     root.querySelectorAll('[data-fid]').forEach(btn=>btn.onclick=()=>{
       const tel=btn.closest('[data-tel]').dataset.tel,a=btn.dataset.fid;
-      if(a==='enviar')reenviar(tel);else pedirMotivo(tel,a);
+      if(a==='enviar')reenviar(tel);
+      else if(a==='canjear')canjearEnCaja(tel);
+      else pedirMotivo(tel,a);
     });
   }
 
-  window.Fidelidad={afterOrder};
+  window.Fidelidad={afterOrder,onCancel};
   renderAjustes();
 })();
