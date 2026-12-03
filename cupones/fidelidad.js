@@ -22,11 +22,11 @@
   function mostrarTel(tel){return tel&&tel.startsWith('598')?'0'+tel.slice(3):(tel||'')}
 
   // ---- Enlaces e imagen ----
-  function linkCupon(n){return new URL(`c/${n}.html?v=1`,location.href).href}
+  function linkCupon(n){return new URL(`c/${n}.html?v=2`,location.href).href}
   function mensaje(cliente,n,completo){
     const nombre=cliente.nombre?` ${cliente.nombre}`:'';
-    if(completo)return `¡Felicitaciones${nombre}! 🎉 Completaste tu cuponera de Maléfica Burger. Tu premio: 2 Clásicas Smash GRATIS 🍔🍔. Pedilo en tu próxima compra.\n${linkCupon(META)}`;
-    return `¡Hola${nombre}! 🍔 Sumaste un sello en tu cuponera de Maléfica Burger. Llevás ${n} de ${META}.\n${linkCupon(n)}`;
+    if(completo)return `¡Felicitaciones${nombre}! Completaste tu cuponera de Maléfica Burger. Tu premio: 2 Clásicas Smash GRATIS. Pedilo en tu próxima compra.\n${linkCupon(META)}`;
+    return `¡Hola${nombre}! Sumaste un sello en tu cuponera de Maléfica Burger. Llevás ${n} de ${META}.\n${linkCupon(n)}`;
   }
   function abrirWhatsApp(tel,texto){
     const url=`https://wa.me/${tel}?text=${encodeURIComponent(texto)}`;
@@ -131,7 +131,7 @@
   function reenviar(tel){
     const c=clientes[tel];if(!c)return;
     const n=Number(c.sellos||0);
-    const texto=n?mensaje(c,n,false):`¡Hola${c.nombre?' '+c.nombre:''}! 🍔 Esta es tu cuponera de Maléfica Burger. Llevás 0 de ${META}${c.premios?` y tenés ${c.premios} premio sin usar`:''}.\n${linkCupon(0)}`;
+    const texto=n?mensaje(c,n,false):`¡Hola${c.nombre?' '+c.nombre:''}! Esta es tu cuponera de Maléfica Burger. Llevás 0 de ${META}${c.premios?` y tenés ${c.premios} premio sin usar`:''}.\n${linkCupon(0)}`;
     const bloqueado=abrirWhatsApp(tel,texto);if(bloqueado)mostrarLinkManual(bloqueado);
   }
 
