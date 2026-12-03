@@ -271,6 +271,15 @@
     const canjeados=listaCanjes.filter(x=>!x.anulado).length;
     const momentoTxt=config.momento==='entregar'?'después de Marcar como entregado':'después de Registrar pedido';
     root.innerHTML=`${errorNube?`<p class="fid-error">${esc(errorNube)}</p>`:''}
+      <div class="content-card fid-card">
+        <h3>Clientes con premio para canjear (${conPremio.length})</h3>
+        ${conPremio.length?conPremio.map(c=>filaCliente(c,{soloCanje:true})).join(''):`<p class="muted">${conectado?'Nadie tiene premios pendientes por ahora.':'Conectando…'}</p>`}
+      </div>
+      <div class="content-card fid-card">
+        <div class="fid-clientes-head"><h3>Clientes (${todos.length})</h3><input id="fidBuscar" type="search" placeholder="Buscar nombre o teléfono" value="${esc(filtro)}"></div>
+        ${lista.length?lista.slice(0,200).map(c=>filaCliente(c)).join(''):`<p class="muted">${conectado?(filtro?'No hay clientes con esa búsqueda.':'Todavía no hay clientes con sellos.'):'Conectando…'}</p>`}
+      </div>
+      <details id="fidCanjeados" class="sales-more fid-details" ${abiertos.fidCanjeados?'open':''}><summary>Canjeados (${canjeados})</summary>${renderCanjeados(listaCanjes)}</details>
       <details id="fidConfig" class="sales-more fid-details" ${abiertos.fidConfig?'open':''}>
         <summary>Cuándo pedir el teléfono <span class="fid-summary-note">${config.activo?esc(momentoTxt):'desactivado'}</span></summary>
         <div class="fid-pad">
@@ -287,15 +296,6 @@
         <div class="fid-stat ${premiosPendientes?'hot':''}"><span>Premios para canjear</span><b>${premiosPendientes}</b></div>
         <div class="fid-stat"><span>Canjeados</span><b>${canjeados}</b></div>
       </div>
-      <div class="content-card fid-card">
-        <h3>Clientes con premio para canjear (${conPremio.length})</h3>
-        ${conPremio.length?conPremio.map(c=>filaCliente(c,{soloCanje:true})).join(''):`<p class="muted">${conectado?'Nadie tiene premios pendientes por ahora.':'Conectando…'}</p>`}
-      </div>
-      <div class="content-card fid-card">
-        <div class="fid-clientes-head"><h3>Clientes (${todos.length})</h3><input id="fidBuscar" type="search" placeholder="Buscar nombre o teléfono" value="${esc(filtro)}"></div>
-        ${lista.length?lista.slice(0,200).map(c=>filaCliente(c)).join(''):`<p class="muted">${conectado?(filtro?'No hay clientes con esa búsqueda.':'Todavía no hay clientes con sellos.'):'Conectando…'}</p>`}
-      </div>
-      <details id="fidCanjeados" class="sales-more fid-details" ${abiertos.fidCanjeados?'open':''}><summary>Canjeados (${canjeados})</summary>${renderCanjeados(listaCanjes)}</details>
       <details id="fidRegistro" class="sales-more fid-details" ${abiertos.fidRegistro?'open':''}><summary>Registro de cambios (${Object.keys(registro).length})</summary>${renderRegistro()}</details>`;
     Object.keys(abiertos).forEach(id=>{const d=document.getElementById(id);if(d)d.addEventListener('toggle',()=>{abiertos[id]=d.open})});
     $('#fidActivo').onchange=e=>guardarConfig({activo:e.target.checked});
